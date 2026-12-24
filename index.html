@@ -791,14 +791,19 @@ function vueOeuvre(slug){
   const o = OEUVRES[idx];
   oeuvreCourante = o;
   if (slug !== o.slug) history.replaceState(null, '', '#/oeuvre/' + o.slug);
-  const recente = OEUVRES[idx-1];
-  const ancienne = OEUVRES[idx+1];
+  /* voisines dans l'ordre courant (tri + filtre du mur) si l'œuvre y figure,
+     sinon ordre du catalogue */
+  const liste = listeFiltree(baseCourante);
+  const pos = liste.findIndex(x => x.slug === o.slug);
+  const recente = pos > 0 ? liste[pos-1] : (pos === 0 ? null : OEUVRES[idx-1]);
+  const ancienne = pos >= 0 && pos < liste.length - 1 ? liste[pos+1]
+    : (pos === liste.length - 1 && pos >= 0 ? null : OEUVRES[idx+1]);
   const f = fam(o), c = cm(o);
   const lien = (x, sens, fleche, cls) => x
     ? `<a class="${cls}" href="#/oeuvre/${x.slug}">
          <span class="sens"><span class="fl">${fleche}</span> ${sens} — Nº ${pad(x.n)}</span>
          <span class="quoi">${esc(x.t)}</span></a>`
-    : `<div class="vide ${cls}">${sens} — ${cls==='prec' ? 'c\'est la plus récente' : 'c\'est la première'}</div>`;
+    : `<div class="vide ${cls}">${sens} — ${cls==='prec' ? 'début de l\'accrochage' : 'fin de l\'accrochage'}</div>`;
   const memes = OEUVRES.filter(x => fam(x) === f && x.slug !== o.slug).slice(0, 8);
   app.innerHTML = `
   <section class="vue">
@@ -824,8 +829,7 @@ function vueOeuvre(slug){
                          : 'A4 · 21 × 29,7 cm')}</dd></div>
           <div><dt>Date</dt><dd>${esc(o.d)}</dd></div>
         </dl>
-        <p class="aide">Cliquer l'image : plein écran<br>
-          <kbd>←</kbd> plus récente &nbsp; <kbd>→</kbd> plus ancienne &nbsp; <kbd>Échap</kbd> retour</p>
+        <p class="aide">Cliquer l'image : plein écran</p>
       </div>
     </div>
     <section class="meme-tech" aria-label="Même technique">
@@ -836,8 +840,8 @@ function vueOeuvre(slug){
       </div>
     </section>
     <nav class="presuiv" aria-label="Œuvres voisines dans le catalogue">
-      ${lien(recente,'Plus récente','←','prec')}
-      ${lien(ancienne,'Plus ancienne','→','suiv')}
+      ${lien(recente,'Précédente','←','prec')}
+      ${lien(ancienne,'Suivante','→','suiv')}
     </nav>
   </section>`;
   pied.innerHTML = indexPied();
@@ -1137,7 +1141,9 @@ function route(){
 }
 addEventListener('hashchange', route);
 addEventListener('keydown', e => {
-  if (e.target.matches('input, textarea, select')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.matches && e.target.matches('input, textarea, select, [contenteditable]')) return;
+  if (typeof triOuvert === 'function' && triOuvert()) return;
   if (zoomOuvert){
     if (e.key === 'Escape'){ fermerZoom(); return; }
     if (e.key === '+' || e.key === '=' || e.key === '-'){ basculerZoom(); return; }
@@ -1152,9 +1158,18 @@ addEventListener('keydown', e => {
   }
   const h = location.hash;
   if (!h.startsWith('#/oeuvre/')) return;
-  const idx = OEUVRES.findIndex(o => o.slug === h.slice(9));
-  if (e.key === 'ArrowLeft' && OEUVRES[idx-1]) location.hash = '#/oeuvre/' + OEUVRES[idx-1].slug;
-  else if (e.key === 'ArrowRight' && OEUVRES[idx+1]) location.hash = '#/oeuvre/' + OEUVRES[idx+1].slug;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+    /* suivante/précédente dans l'ordre courant (tri + filtre du mur) */
+    const liste = listeFiltree(baseCourante);
+    const pos = liste.findIndex(o => o.slug === h.slice(9));
+    let cible = null;
+    if (pos >= 0) cible = liste[pos + (e.key === 'ArrowRight' ? 1 : -1)];
+    else {
+      const idx = OEUVRES.findIndex(o => o.slug === h.slice(9));
+      cible = OEUVRES[idx + (e.key === 'ArrowRight' ? 1 : -1)];
+    }
+    if (cible){ e.preventDefault(); location.hash = '#/oeuvre/' + cible.slug; }
+  }
   else if (e.key === 'Escape' && !zoomOuvert) location.hash = dernierMur;
 });
 route();
