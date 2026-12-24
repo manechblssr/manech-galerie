@@ -180,6 +180,10 @@ figure.oeuvre .cadre{display:block;position:relative;z-index:1;overflow:hidden}
 figure.oeuvre a::after{content:"";position:absolute;inset:0;z-index:2}
 figure.oeuvre img{transition:transform .7s cubic-bezier(.2,.6,.2,1)}
 figure.oeuvre a:hover img{transform:scale(1.018)}
+figure.oeuvre{scroll-margin-top:132px}
+figure.oeuvre.selection-clavier .cadre{box-shadow:0 0 0 2px var(--rouge),8px 8px 0 #d8d3c4}
+figure.oeuvre.selection-clavier figcaption{border-top-color:var(--rouge)}
+figure.oeuvre.selection-clavier a:focus-visible{outline:none}
 figure.oeuvre figcaption{margin-top:12px;border-top:1px solid #ddd9cd;padding-top:9px;position:relative;z-index:1}
 .reveal{opacity:0;transform:translateY(22px);transition:opacity .8s ease,transform .8s cubic-bezier(.2,.6,.2,1)}
 .reveal.vu{opacity:1;transform:none}
@@ -634,6 +638,61 @@ function listeFiltree(base){
   return trier(filtre === 'tout' ? base : base.filter(o => fam(o) === filtre));
 }
 let baseCourante = OEUVRES;
+let selectionMur = null;
+function marquerSelectionMur(){
+  document.querySelectorAll('figure.oeuvre[data-slug]').forEach(figure => {
+    const actif = figure.dataset.slug === selectionMur;
+    figure.classList.toggle('selection-clavier', actif);
+    const lien = figure.querySelector('a[href^="#/oeuvre/"]');
+    if (lien){
+      if (actif) lien.setAttribute('aria-current', 'true');
+      else lien.removeAttribute('aria-current');
+    }
+  });
+}
+function choisirSurMur(slug, defiler){
+  const figure = document.querySelector(`figure.oeuvre[data-slug="${slug}"]`);
+  if (!figure) return false;
+  selectionMur = slug;
+  figure.classList.add('vu');
+  marquerSelectionMur();
+  const lien = figure.querySelector('a[href^="#/oeuvre/"]');
+  if (lien) lien.focus({preventScroll: true});
+  if (defiler){
+    const haut = figure.getBoundingClientRect().height > innerHeight - 150;
+    figure.scrollIntoView({
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: haut ? 'start' : 'center'
+    });
+  }
+  return true;
+}
+function deplacerSelectionMur(delta){
+  const liste = listeFiltree(baseCourante);
+  if (!liste.length) return false;
+  let pos = liste.findIndex(o => o.slug === selectionMur);
+  if (pos < 0){
+    const actif = document.activeElement;
+    const lien = actif && actif.closest ? actif.closest('a[href^="#/oeuvre/"]') : null;
+    const slugFocus = lien && (lien.closest('figure.oeuvre') || lien.closest('.hero'))
+      ? lien.getAttribute('href').slice(9) : null;
+    pos = liste.findIndex(o => o.slug === slugFocus);
+  }
+  if (pos < 0){
+    const centre = innerHeight / 2;
+    let distance = Infinity;
+    document.querySelectorAll('figure.oeuvre[data-slug]').forEach(figure => {
+      const i = liste.findIndex(o => o.slug === figure.dataset.slug);
+      if (i < 0) return;
+      const r = figure.getBoundingClientRect();
+      const d = Math.abs((r.top + r.bottom) / 2 - centre);
+      if (d < distance){ distance = d; pos = i; }
+    });
+  }
+  if (pos < 0) pos = delta > 0 ? -1 : liste.length;
+  const cible = liste[Math.max(0, Math.min(liste.length - 1, pos + delta))];
+  return !!cible && choisirSurMur(cible.slug, true);
+}
 function majMur(animer){
   const murEl = document.getElementById('mur');
   if (!murEl) return;
@@ -648,6 +707,8 @@ function majMur(animer){
     const be = document.getElementById('bascule-echelle');
     if (be) be.setAttribute('aria-pressed', String(tailleReelle));
     observerReveals(); construireRail(liste);
+    if (selectionMur && !liste.some(o => o.slug === selectionMur)) selectionMur = null;
+    marquerSelectionMur();
   };
   const doux = animer && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (doux){ murEl.classList.add('bascule'); setTimeout(appliquer, 240); }
@@ -877,6 +938,12 @@ function construireRail(liste){
   }, {rootMargin: '-38% 0px -52% 0px'});
   figures.forEach(fg => obsCourante.observe(fg));
 }
+document.addEventListener('focusin', e => {
+  const figure = e.target.closest ? e.target.closest('figure.oeuvre[data-slug]') : null;
+  if (!figure || selectionMur === figure.dataset.slug) return;
+  selectionMur = figure.dataset.slug;
+  marquerSelectionMur();
+});
 rail.addEventListener('click', e => {
   const b = e.target.closest('[data-aller]');
   if (!b) return;
@@ -1124,6 +1191,9 @@ function route(){
     else a.removeAttribute('aria-current');
   });
   if (murActif){ observerReveals(); construireRail(listeFiltree(baseCourante));
+    if (selectionMur && !listeFiltree(baseCourante).some(o => o.slug === selectionMur))
+      selectionMur = null;
+    marquerSelectionMur();
     const c = document.getElementById('compte');
     if (c){ const l = listeFiltree(baseCourante).length;
       c.textContent = `${l} pièce${l>1?'s':''} accrochée${l>1?'s':''}`; } }
@@ -1134,7 +1204,11 @@ function route(){
     const t = app.querySelector('h1[tabindex="-1"]');
     if (t) t.focus({preventScroll: true});
   } else if (retourMur && oeuvreCourante){
-    const lien = app.querySelector(`a[href="#/oeuvre/${oeuvreCourante.slug}"]`);
+    if (listeFiltree(baseCourante).some(o => o.slug === oeuvreCourante.slug)){
+      selectionMur = oeuvreCourante.slug;
+      marquerSelectionMur();
+    }
+    const lien = app.querySelector(`figure.oeuvre[data-slug="${oeuvreCourante.slug}"] a`);
     if (lien) lien.focus({preventScroll: true});
   }
   route.precedente = h;
@@ -1157,6 +1231,19 @@ addEventListener('keydown', e => {
     if (zoomApproche && e.key.startsWith('Arrow')) return;
   }
   const h = location.hash;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+    const surMur = h === '#/' || h === '' || h === '#' ||
+      h === '#/dessins' || h === '#/peintures';
+    if (surMur){
+      const cible = e.target;
+      const contexteMur = cible === document.body || cible === document.documentElement ||
+        cible === app || (cible.closest && cible.closest(
+          'figure.oeuvre, .hero, .outils, .legende, #rail'));
+      if (contexteMur && deplacerSelectionMur(e.key === 'ArrowRight' ? 1 : -1))
+        e.preventDefault();
+      return;
+    }
+  }
   if (!h.startsWith('#/oeuvre/')) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
     /* suivante/précédente dans l'ordre courant (tri + filtre du mur) */
